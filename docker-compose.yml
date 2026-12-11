@@ -1,0 +1,102 @@
+version: '3.8'
+
+services:
+  gateway:
+    build: ./enterprise-ai-gateway
+    container_name: ai-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      - AUTH_SECRET=${AUTH_SECRET:-your-secret-key}
+      - RATE_LIMIT=100/hour
+      - DEFAULT_MODEL=gpt-4-turbo
+    depends_on:
+      - observability
+    networks:
+      - ai-platform
+    restart: unless-stopped
+
+  mcp-server:
+    build: ./mcp-operations-server
+    container_name: mcp-server
+    ports:
+      - "8081:8080"
+    depends_on:
+      - gateway
+    networks:
+      - ai-platform
+    restart: unless-stopped
+
+  agent-coordinator:
+    build: ./multi-agent-coordinator
+    container_name: agent-coordinator
+    ports:
+      - "8082:8080"
+    depends_on:
+      - gateway
+      - mcp-server
+    networks:
+      - ai-platform
+    restart: unless-stopped
+
+  rag-pipeline:
+    build: ./rag-pipeline-pinecone
+    container_name: rag-pipeline
+    ports:
+      - "8083:8080"
+    environment:
+      - PINECONE_API_KEY=${PINECONE_API_KEY}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    depends_on:
+      - gateway
+    networks:
+      - ai-platform
+    restart: unless-stopped
+
+  legacy-bridge:
+    build: ./legacy-llm-bridge
+    container_name: legacy-bridge
+    ports:
+      - "8084:8080"
+    depends_on:
+      - gateway
+    networks:
+      - ai-platform
+    restart: unless-stopped
+
+  observability:
+    build: ./ai-observability-dashboard
+    container_name: observability-dashboard
+    ports:
+      - "3000:3000"
+    depends_on:
+      - gateway
+      - mcp-server
+      - agent-coordinator
+      - rag-pipeline
+    networks:
+      - ai-platform
+    restart: unless-stopped
+
+  aws-llm-inference:
+    build: ./aws-llm-inference-deploy
+    container_name: aws-llm-inference
+    ports:
+      - "8085:8080"
+    environment:
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_REGION=us-east-1
+    depends_on:
+      - gateway
+    networks:
+      - ai-platform
+    restart: unless-stopped
+
+networks:
+  ai-platform:
+    driver: bridge
+
+volumes:
+  gateway-logs:
+  observability-logs:
